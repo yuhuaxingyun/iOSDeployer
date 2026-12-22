@@ -157,13 +157,33 @@ codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 echo "==> 4/5 生成 PKG 向导安装包 ($PKG_PATH)..."
 PKG_ROOT="/tmp/${APP_NAME}_pkg_root_$$"
 COMPONENT_PLIST="/tmp/${APP_NAME}_component_$$.plist"
-rm -rf "$PKG_ROOT" "$COMPONENT_PLIST" "$PKG_COMPONENT_PATH" "$PKG_PATH"
+DISTRIBUTION_XML="/tmp/${APP_NAME}_distribution_$$.xml"
+rm -rf "$PKG_ROOT" "$COMPONENT_PLIST" "$DISTRIBUTION_XML" "$PKG_COMPONENT_PATH" "$PKG_PATH"
 mkdir -p "$PKG_ROOT"
-cp -R "$APP_BUNDLE" "$PKG_ROOT/"
+COPYFILE_DISABLE=1 cp -R "$APP_BUNDLE" "$PKG_ROOT/"
+find "$PKG_ROOT" -name '._*' -delete 2>/dev/null || true
 
-# Disable bundle relocation so macOS Installer ALWAYS installs to /Applications/iOSDeployer.app
-pkgbuild --analyze --root "$PKG_ROOT" "$COMPONENT_PLIST"
-/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$COMPONENT_PLIST"
+# Explicit component plist: strictly disable relocation so Installer ALWAYS installs to /Applications/iOSDeployer.app
+cat > "$COMPONENT_PLIST" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+    <dict>
+        <key>BundleHasStrictIdentifier</key>
+        <true/>
+        <key>BundleIsRelocatable</key>
+        <false/>
+        <key>BundleIsVersionChecked</key>
+        <true/>
+        <key>BundleOverwriteAction</key>
+        <string>upgrade</string>
+        <key>RootRelativeBundlePath</key>
+        <string>${APP_NAME}.app</string>
+    </dict>
+</array>
+</plist>
+EOF
 
 pkgbuild \
   --root "$PKG_ROOT" \
@@ -174,10 +194,31 @@ pkgbuild \
   "$PKG_COMPONENT_PATH"
 rm -rf "$PKG_ROOT" "$COMPONENT_PLIST"
 
+# Explicit distribution XML: lock installation domain to local system (/Applications)
+cat > "$DISTRIBUTION_XML" << EOF
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>${APP_NAME} ${VERSION}</title>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="${BUNDLE_ID}"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="${BUNDLE_ID}" visible="false">
+        <pkg-ref id="${BUNDLE_ID}"/>
+    </choice>
+    <pkg-ref id="${BUNDLE_ID}" version="${VERSION}" onConclusion="none">$(basename "$PKG_COMPONENT_PATH")</pkg-ref>
+</installer-gui-script>
+EOF
+
 productbuild \
-  --package "$PKG_COMPONENT_PATH" \
+  --distribution "$DISTRIBUTION_XML" \
+  --package-path "$(dirname "$PKG_COMPONENT_PATH")" \
   "$PKG_PATH"
-rm -f "$PKG_COMPONENT_PATH"
+rm -f "$PKG_COMPONENT_PATH" "$DISTRIBUTION_XML"
 
 echo "==> 5/5 生成 DMG 拖拽安装包 ($DMG_PATH)..."
 DMG_STAGING="/tmp/${APP_NAME}_dmg_staging_$$"

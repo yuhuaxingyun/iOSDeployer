@@ -17,9 +17,7 @@
 - **`.dmg` 拖拽安装**：双击打开镜像，将 `iOSDeployer.app` 拖入 `Applications` 文件夹。
 - **`.pkg` 向导安装**：双击按安装器提示一步步安装到 `/Applications`。
 
-> **首次打开说明**：安装包采用本地临时签名（未使用付费 Developer ID 公证）。若从 GitHub 下载后首次打开提示「无法验证开发者」或「已损坏，无法打开」：
-> - `.dmg` 安装后在终端执行一次：`xattr -cr /Applications/iOSDeployer.app`
-> - `.pkg` 请右键点击安装包 → 选择「打开」
+> **首次打开说明**：安装包采用本地临时签名（未使用付费 Developer ID 公证）。首次打开若系统提示「无法验证开发者」，只需在**系统设置 → 隐私与安全性**中点击一次「仍要打开」（或右键安装包选择「打开」）即可永久正常使用；如极少数情况提示「已损坏」，在终端执行 `xattr -cr /Applications/iOSDeployer.app` 即可。
 
 ## 本地开发与打包
 
