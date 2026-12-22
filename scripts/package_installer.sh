@@ -19,16 +19,21 @@ bash "$PROJECT_DIR/scripts/build_app.sh"
 echo "==> 2/4 生成 macOS 应用图标 (AppIcon.icns)..."
 ICNS_PATH="$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
-swift - "$ICNS_PATH" << 'SWIFT_EOF'
+ICONSET_DIR="/tmp/${APP_NAME}_icon_$$.iconset"
+rm -rf "$ICONSET_DIR"
+mkdir -p "$ICONSET_DIR"
+
+swift - "$ICONSET_DIR" "$ICNS_PATH" << 'SWIFT_EOF'
 import CoreGraphics
 import Foundation
 import ImageIO
 
-let icnsPath = CommandLine.arguments[1]
+let iconsetDir = CommandLine.arguments[1]
+let icnsPath = CommandLine.arguments[2]
 
 func renderIconPNG(size px: Int) -> Data {
     let s = CGFloat(px)
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     let ctx = CGContext(
         data: nil,
         width: px,
@@ -70,13 +75,13 @@ func renderIconPNG(size px: Int) -> Data {
     ctx.fillPath()
 
     ctx.setStrokeColor(red: 1, green: 1, blue: 1, alpha: 0.95)
-    ctx.setLineWidth(max(1.5, s * 0.032))
+    ctx.setLineWidth(max(1.2, s * 0.032))
     ctx.addPath(phonePath)
     ctx.strokePath()
 
     // Dynamic island pill
     let islandW = phoneW * 0.34
-    let islandH = max(1.5, s * 0.022)
+    let islandH = max(1.0, s * 0.022)
     let islandRect = CGRect(
         x: (s - islandW) / 2,
         y: phoneRect.maxY - s * 0.075,
@@ -94,7 +99,7 @@ func renderIconPNG(size px: Int) -> Data {
     let botY = s * 0.36
     let headSize = s * 0.085
     ctx.setStrokeColor(red: 0.45, green: 0.96, blue: 0.72, alpha: 1.0)
-    ctx.setLineWidth(max(1.5, s * 0.042))
+    ctx.setLineWidth(max(1.2, s * 0.042))
     ctx.setLineCap(.round)
     ctx.setLineJoin(.round)
     ctx.move(to: CGPoint(x: cx, y: topY))
@@ -112,20 +117,43 @@ func renderIconPNG(size px: Int) -> Data {
     return data as Data
 }
 
-// Assemble standard Apple ICNS container with PNG icon chunks
+// 1. Write standard .iconset PNGs for Apple's iconutil
+let iconsetFiles: [(String, Int)] = [
+    ("icon_16x16.png", 16),
+    ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32),
+    ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128),
+    ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256),
+    ("icon_256x256@2x.png", 512),
+    ("icon_512x512.png", 512),
+    ("icon_512x512@2x.png", 1024)
+]
+
+var pngCache: [Int: Data] = [:]
+for (filename, px) in iconsetFiles {
+    let png = pngCache[px] ?? renderIconPNG(size: px)
+    pngCache[px] = png
+    try png.write(to: URL(fileURLWithPath: iconsetDir).appendingPathComponent(filename))
+}
+
+// 2. Fallback ICNS writer using ONLY official PNG-native FourCCs
+// (Never write icp4/icp5/icp6 with PNG data, as Finder misparses small icp* chunks as garbled pixels)
 let chunks: [(String, Int)] = [
-    ("icp4", 16),
-    ("icp5", 32),
-    ("icp6", 64),
-    ("ic07", 128),
-    ("ic08", 256),
-    ("ic09", 512),
-    ("ic10", 1024)
+    ("ic11", 32),   // 16x16@2x PNG
+    ("ic12", 64),   // 32x32@2x PNG
+    ("ic07", 128),  // 128x128 PNG
+    ("ic13", 256),  // 128x128@2x PNG
+    ("ic08", 256),  // 256x256 PNG
+    ("ic14", 512),  // 256x256@2x PNG
+    ("ic09", 512),  // 512x512 PNG
+    ("ic10", 1024)  // 512x512@2x PNG
 ]
 
 var body = Data()
 for (fourCC, px) in chunks {
-    let png = renderIconPNG(size: px)
+    let png = pngCache[px] ?? renderIconPNG(size: px)
     body.append(contentsOf: fourCC.utf8)
     var chunkLen = UInt32(png.count + 8).bigEndian
     body.append(Data(bytes: &chunkLen, count: 4))
@@ -140,6 +168,14 @@ icns.append(body)
 
 try icns.write(to: URL(fileURLWithPath: icnsPath))
 SWIFT_EOF
+
+# Prefer Apple's native iconutil when available (e.g. GitHub Actions macOS runner / local Terminal)
+if iconutil -c icns "$ICONSET_DIR" -o "${ICNS_PATH}.tmp" 2>/dev/null; then
+  mv "${ICNS_PATH}.tmp" "$ICNS_PATH"
+else
+  rm -f "${ICNS_PATH}.tmp"
+fi
+rm -rf "$ICONSET_DIR"
 
 # Update Info.plist with version, icon & app category
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true
