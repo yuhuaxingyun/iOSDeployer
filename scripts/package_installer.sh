@@ -6,20 +6,17 @@ export TMPDIR="/tmp"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="iOSDeployer"
 VERSION="${VERSION:-1.0.0}"
-BUNDLE_ID="com.local.iOSDeployer"
 DIST_DIR="$PROJECT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 DMG_PATH="$DIST_DIR/${APP_NAME}-${VERSION}.dmg"
-PKG_COMPONENT_PATH="/tmp/${APP_NAME}-component.pkg"
-PKG_PATH="$DIST_DIR/${APP_NAME}-${VERSION}.pkg"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 cd "$PROJECT_DIR"
 
-echo "==> 1/5 编译 Release 应用包..."
+echo "==> 1/4 编译 Release 应用包..."
 bash "$PROJECT_DIR/scripts/build_app.sh"
 
-echo "==> 2/5 生成 macOS 应用图标 (AppIcon.icns)..."
+echo "==> 2/4 生成 macOS 应用图标 (AppIcon.icns)..."
 ICNS_PATH="$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 swift - "$ICNS_PATH" << 'SWIFT_EOF'
@@ -151,80 +148,14 @@ SWIFT_EOF
 /usr/libexec/PlistBuddy -c "Delete :LSApplicationCategoryType" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType string public.app-category.developer-tools" "$APP_BUNDLE/Contents/Info.plist"
 
-echo "==> 3/5 对应用包进行代码签名 ($SIGN_IDENTITY)..."
+echo "==> 3/4 对应用包进行代码签名 ($SIGN_IDENTITY)..."
 codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 
-echo "==> 4/5 生成 PKG 向导安装包 ($PKG_PATH)..."
-PKG_ROOT="/tmp/${APP_NAME}_pkg_root_$$"
-COMPONENT_PLIST="/tmp/${APP_NAME}_component_$$.plist"
-DISTRIBUTION_XML="/tmp/${APP_NAME}_distribution_$$.xml"
-rm -rf "$PKG_ROOT" "$COMPONENT_PLIST" "$DISTRIBUTION_XML" "$PKG_COMPONENT_PATH" "$PKG_PATH"
-mkdir -p "$PKG_ROOT"
-COPYFILE_DISABLE=1 cp -R "$APP_BUNDLE" "$PKG_ROOT/"
-find "$PKG_ROOT" -name '._*' -delete 2>/dev/null || true
-
-# Explicit component plist: strictly disable relocation so Installer ALWAYS installs to /Applications/iOSDeployer.app
-cat > "$COMPONENT_PLIST" << EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<array>
-    <dict>
-        <key>BundleHasStrictIdentifier</key>
-        <true/>
-        <key>BundleIsRelocatable</key>
-        <false/>
-        <key>BundleIsVersionChecked</key>
-        <true/>
-        <key>BundleOverwriteAction</key>
-        <string>upgrade</string>
-        <key>RootRelativeBundlePath</key>
-        <string>${APP_NAME}.app</string>
-    </dict>
-</array>
-</plist>
-EOF
-
-pkgbuild \
-  --root "$PKG_ROOT" \
-  --component-plist "$COMPONENT_PLIST" \
-  --install-location "/Applications" \
-  --identifier "$BUNDLE_ID" \
-  --version "$VERSION" \
-  "$PKG_COMPONENT_PATH"
-rm -rf "$PKG_ROOT" "$COMPONENT_PLIST"
-
-# Explicit distribution XML: lock installation domain to local system (/Applications)
-cat > "$DISTRIBUTION_XML" << EOF
-<?xml version="1.0" encoding="utf-8"?>
-<installer-gui-script minSpecVersion="2">
-    <title>${APP_NAME} ${VERSION}</title>
-    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
-    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
-    <choices-outline>
-        <line choice="default">
-            <line choice="${BUNDLE_ID}"/>
-        </line>
-    </choices-outline>
-    <choice id="default"/>
-    <choice id="${BUNDLE_ID}" visible="false">
-        <pkg-ref id="${BUNDLE_ID}"/>
-    </choice>
-    <pkg-ref id="${BUNDLE_ID}" version="${VERSION}" onConclusion="none">$(basename "$PKG_COMPONENT_PATH")</pkg-ref>
-</installer-gui-script>
-EOF
-
-productbuild \
-  --distribution "$DISTRIBUTION_XML" \
-  --package-path "$(dirname "$PKG_COMPONENT_PATH")" \
-  "$PKG_PATH"
-rm -f "$PKG_COMPONENT_PATH" "$DISTRIBUTION_XML"
-
-echo "==> 5/5 生成 DMG 拖拽安装包 ($DMG_PATH)..."
+echo "==> 4/4 生成 DMG 拖拽安装包 ($DMG_PATH)..."
 DMG_STAGING="/tmp/${APP_NAME}_dmg_staging_$$"
 rm -rf "$DMG_STAGING" "$DMG_PATH"
 mkdir -p "$DMG_STAGING"
-cp -R "$APP_BUNDLE" "$DMG_STAGING/"
+COPYFILE_DISABLE=1 cp -R "$APP_BUNDLE" "$DMG_STAGING/"
 ln -s /Applications "$DMG_STAGING/Applications"
 
 DMG_CREATED=0
@@ -247,13 +178,9 @@ rm -rf "$DMG_STAGING"
 
 echo ""
 if [[ "$DMG_CREATED" -eq 1 ]]; then
-  echo "✅ 安装包全部生成完成："
-  ls -lh "$PKG_PATH" "$DMG_PATH"
+  echo "✅ DMG 安装包生成完成："
+  ls -lh "$DMG_PATH"
 else
-  echo "⚠️ 当前环境无法创建 DMG（如在沙盒内），已生成 PKG："
-  ls -lh "$PKG_PATH"
-  if [[ "${CI:-}" == "true" ]]; then
-    echo "错误：CI 环境下 DMG 生成失败" >&2
-    exit 1
-  fi
+  echo "错误：DMG 生成失败" >&2
+  exit 1
 fi
