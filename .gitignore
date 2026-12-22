@@ -60,3 +60,10 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Local build & installer outputs
+dist/
+.build/
+*.dmg
+*.pkg
+.DS_Store

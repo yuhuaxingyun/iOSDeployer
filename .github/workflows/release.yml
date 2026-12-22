@@ -1,0 +1,70 @@
+name: Build and Release macOS Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            RAW_TAG="${GITHUB_REF_NAME}"
+            VERSION="${RAW_TAG#v}"
+          else
+            VERSION="${{ github.event.inputs.version }}"
+            RAW_TAG="v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build .app, .pkg, and .dmg installers
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          SIGN_IDENTITY: "-"
+        run: |
+          chmod +x scripts/build_app.sh scripts/package_installer.sh
+          bash scripts/package_installer.sh
+          ls -lh dist/
+          test -f "dist/iOSDeployer-${VERSION}.dmg"
+          test -f "dist/iOSDeployer-${VERSION}.pkg"
+
+      - name: Create GitHub Release with DMG and PKG
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: iOSDeployer ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## iOSDeployer ${{ steps.meta.outputs.tag }} (macOS Apple Silicon)
+
+            提供两种 macOS 桌面安装包，任选其一即可：
+            - **`iOSDeployer-${{ steps.meta.outputs.version }}.dmg`**：双击打开后，将 `iOSDeployer.app` 拖入右侧 `Applications` 文件夹即可安装。
+            - **`iOSDeployer-${{ steps.meta.outputs.version }}.pkg`**：双击按 macOS 安装器向导一步步安装到「应用程序」。
+
+            ### 首次打开提示说明（未经过 Apple 公证）
+            由于安装包使用本地临时签名，从 GitHub 下载后首次打开若系统提示「无法验证开发者」或「已损坏，无法打开」：
+            - **`.dmg` 安装后**：在「终端」执行一次解除隔离命令即可永久正常打开：
+              ```bash
+              xattr -cr /Applications/iOSDeployer.app
+              ```
+            - **`.pkg` 安装包**：右键点击 `.pkg` → 选择「打开」（或在「系统设置 → 隐私与安全性」中点击「仍要打开」）。
+          files: |
+            dist/iOSDeployer-${{ steps.meta.outputs.version }}.dmg
+            dist/iOSDeployer-${{ steps.meta.outputs.version }}.pkg
