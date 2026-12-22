@@ -156,17 +156,23 @@ codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 
 echo "==> 4/5 生成 PKG 向导安装包 ($PKG_PATH)..."
 PKG_ROOT="/tmp/${APP_NAME}_pkg_root_$$"
-rm -rf "$PKG_ROOT" "$PKG_COMPONENT_PATH" "$PKG_PATH"
+COMPONENT_PLIST="/tmp/${APP_NAME}_component_$$.plist"
+rm -rf "$PKG_ROOT" "$COMPONENT_PLIST" "$PKG_COMPONENT_PATH" "$PKG_PATH"
 mkdir -p "$PKG_ROOT"
 cp -R "$APP_BUNDLE" "$PKG_ROOT/"
 
+# Disable bundle relocation so macOS Installer ALWAYS installs to /Applications/iOSDeployer.app
+pkgbuild --analyze --root "$PKG_ROOT" "$COMPONENT_PLIST"
+/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$COMPONENT_PLIST"
+
 pkgbuild \
   --root "$PKG_ROOT" \
+  --component-plist "$COMPONENT_PLIST" \
   --install-location "/Applications" \
   --identifier "$BUNDLE_ID" \
   --version "$VERSION" \
   "$PKG_COMPONENT_PATH"
-rm -rf "$PKG_ROOT"
+rm -rf "$PKG_ROOT" "$COMPONENT_PLIST"
 
 productbuild \
   --package "$PKG_COMPONENT_PATH" \
