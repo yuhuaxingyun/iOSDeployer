@@ -44,12 +44,25 @@ jobs:
           ls -lh dist/
           test -f "dist/iOSDeployer-${VERSION}.dmg"
 
-      - name: Create GitHub Release with DMG
+      - name: Remove legacy .pkg assets from existing Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".pkg"))')
+            for asset in $ASSETS; do
+              echo "Deleting legacy asset: $asset"
+              gh release delete-asset "$TAG" "$asset" --yes || true
+            done
+          fi
+
+      - name: Create or Update GitHub Release with DMG
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: iOSDeployer ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
+          generate_release_notes: false
           body: |
             ## iOSDeployer ${{ steps.meta.outputs.tag }} (macOS Apple Silicon)
 
