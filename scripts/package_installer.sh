@@ -23,82 +23,96 @@ echo "==> 2/5 生成 macOS 应用图标 (AppIcon.icns)..."
 ICNS_PATH="$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 swift - "$ICNS_PATH" << 'SWIFT_EOF'
-import AppKit
+import CoreGraphics
 import Foundation
+import ImageIO
 
 let icnsPath = CommandLine.arguments[1]
 
 func renderIconPNG(size px: Int) -> Data {
     let s = CGFloat(px)
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: px,
-        pixelsHigh: px,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .calibratedRGB,
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let ctx = CGContext(
+        data: nil,
+        width: px,
+        height: px,
+        bitsPerComponent: 8,
         bytesPerRow: 0,
-        bitsPerPixel: 0
+        space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     )!
-    rep.size = NSSize(width: s, height: s)
 
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-
-    // macOS squircle background with blue-indigo gradient
+    // macOS squircle rounded rect with blue-indigo gradient
     let inset = s * 0.08
-    let bgRect = NSRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let bgPath = NSBezierPath(roundedRect: bgRect, xRadius: s * 0.21, yRadius: s * 0.21)
-    let gradient = NSGradient(colors: [
-        NSColor(calibratedRed: 0.14, green: 0.45, blue: 0.98, alpha: 1.0),
-        NSColor(calibratedRed: 0.28, green: 0.22, blue: 0.86, alpha: 1.0)
-    ])!
-    gradient.draw(in: bgPath, angle: -55)
+    let bgRect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
+    let bgPath = CGPath(roundedRect: bgRect, cornerWidth: s * 0.21, cornerHeight: s * 0.21, transform: nil)
+    ctx.saveGState()
+    ctx.addPath(bgPath)
+    ctx.clip()
+
+    let colors = [
+        CGColor(colorSpace: colorSpace, components: [0.14, 0.45, 0.98, 1.0])!,
+        CGColor(colorSpace: colorSpace, components: [0.28, 0.22, 0.86, 1.0])!
+    ] as CFArray
+    let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0.0, 1.0])!
+    ctx.drawLinearGradient(
+        gradient,
+        start: CGPoint(x: 0, y: s),
+        end: CGPoint(x: s, y: 0),
+        options: []
+    )
+    ctx.restoreGState()
 
     // Stylized iPhone outline
     let phoneW = s * 0.34
     let phoneH = s * 0.56
-    let phoneRect = NSRect(x: (s - phoneW) / 2, y: (s - phoneH) / 2, width: phoneW, height: phoneH)
-    let phonePath = NSBezierPath(roundedRect: phoneRect, xRadius: s * 0.06, yRadius: s * 0.06)
-    NSColor.white.withAlphaComponent(0.16).setFill()
-    phonePath.fill()
-    NSColor.white.withAlphaComponent(0.95).setStroke()
-    phonePath.lineWidth = max(1.5, s * 0.032)
-    phonePath.stroke()
+    let phoneRect = CGRect(x: (s - phoneW) / 2, y: (s - phoneH) / 2, width: phoneW, height: phoneH)
+    let phonePath = CGPath(roundedRect: phoneRect, cornerWidth: s * 0.06, cornerHeight: s * 0.06, transform: nil)
+    ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.16)
+    ctx.addPath(phonePath)
+    ctx.fillPath()
+
+    ctx.setStrokeColor(red: 1, green: 1, blue: 1, alpha: 0.95)
+    ctx.setLineWidth(max(1.5, s * 0.032))
+    ctx.addPath(phonePath)
+    ctx.strokePath()
 
     // Dynamic island pill
     let islandW = phoneW * 0.34
     let islandH = max(1.5, s * 0.022)
-    let islandRect = NSRect(
+    let islandRect = CGRect(
         x: (s - islandW) / 2,
         y: phoneRect.maxY - s * 0.075,
         width: islandW,
         height: islandH
     )
-    NSColor.white.withAlphaComponent(0.9).setFill()
-    NSBezierPath(roundedRect: islandRect, xRadius: islandH / 2, yRadius: islandH / 2).fill()
+    let islandPath = CGPath(roundedRect: islandRect, cornerWidth: islandH / 2, cornerHeight: islandH / 2, transform: nil)
+    ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.9)
+    ctx.addPath(islandPath)
+    ctx.fillPath()
 
     // Downward install arrow in center
-    let arrowPath = NSBezierPath()
     let cx = s * 0.5
     let topY = s * 0.58
     let botY = s * 0.36
     let headSize = s * 0.085
-    arrowPath.move(to: NSPoint(x: cx, y: topY))
-    arrowPath.line(to: NSPoint(x: cx, y: botY))
-    arrowPath.move(to: NSPoint(x: cx - headSize, y: botY + headSize))
-    arrowPath.line(to: NSPoint(x: cx, y: botY))
-    arrowPath.line(to: NSPoint(x: cx + headSize, y: botY + headSize))
-    arrowPath.lineCapStyle = .round
-    arrowPath.lineJoinStyle = .round
-    arrowPath.lineWidth = max(1.5, s * 0.042)
-    NSColor(calibratedRed: 0.45, green: 0.96, blue: 0.72, alpha: 1.0).setStroke()
-    arrowPath.stroke()
+    ctx.setStrokeColor(red: 0.45, green: 0.96, blue: 0.72, alpha: 1.0)
+    ctx.setLineWidth(max(1.5, s * 0.042))
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+    ctx.move(to: CGPoint(x: cx, y: topY))
+    ctx.addLine(to: CGPoint(x: cx, y: botY))
+    ctx.move(to: CGPoint(x: cx - headSize, y: botY + headSize))
+    ctx.addLine(to: CGPoint(x: cx, y: botY))
+    ctx.addLine(to: CGPoint(x: cx + headSize, y: botY + headSize))
+    ctx.strokePath()
 
-    NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .png, properties: [:])!
+    let image = ctx.makeImage()!
+    let data = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, image, nil)
+    CGImageDestinationFinalize(dest)
+    return data as Data
 }
 
 // Assemble standard Apple ICNS container with PNG icon chunks
@@ -130,7 +144,8 @@ icns.append(body)
 try icns.write(to: URL(fileURLWithPath: icnsPath))
 SWIFT_EOF
 
-# Update Info.plist with icon & app category
+# Update Info.plist with version, icon & app category
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Delete :CFBundleIconFile" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP_BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Delete :LSApplicationCategoryType" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true
@@ -165,22 +180,33 @@ mkdir -p "$DMG_STAGING"
 cp -R "$APP_BUNDLE" "$DMG_STAGING/"
 ln -s /Applications "$DMG_STAGING/Applications"
 
-if hdiutil create \
-  -volname "$APP_NAME $VERSION" \
-  -srcfolder "$DMG_STAGING" \
-  -ov \
-  -format UDZO \
-  "$DMG_PATH" 2>/dev/null; then
-  DMG_CREATED=1
-else
-  DMG_CREATED=0
-  echo "提示：当前沙盒环境不支持挂载虚拟磁盘创建 DMG，若需 .dmg 请在本机终端执行：bash \"$PROJECT_DIR/scripts/package_installer.sh\""
-fi
+DMG_CREATED=0
+for attempt in 1 2 3; do
+  if hdiutil create \
+    -volname "$APP_NAME $VERSION" \
+    -srcfolder "$DMG_STAGING" \
+    -fs HFS+ \
+    -ov \
+    -format UDZO \
+    "$DMG_PATH"; then
+    DMG_CREATED=1
+    break
+  fi
+  echo "hdiutil 第 $attempt 次尝试未成功，等待后重试..."
+  rm -f "$DMG_PATH"
+  sleep 2
+done
 rm -rf "$DMG_STAGING"
 
 echo ""
-echo "✅ 打包完成："
-ls -lh "$PKG_PATH"
 if [[ "$DMG_CREATED" -eq 1 ]]; then
-  ls -lh "$DMG_PATH"
+  echo "✅ 安装包全部生成完成："
+  ls -lh "$PKG_PATH" "$DMG_PATH"
+else
+  echo "⚠️ 当前环境无法创建 DMG（如在沙盒内），已生成 PKG："
+  ls -lh "$PKG_PATH"
+  if [[ "${CI:-}" == "true" ]]; then
+    echo "错误：CI 环境下 DMG 生成失败" >&2
+    exit 1
+  fi
 fi
